@@ -1,0 +1,16 @@
+{# Tekst i odnośniki pochodzą z raportu. Model przekazuje tylko identyfikatory. #}
+{% set sources = {
+  "page": ("report-pages", "Szczegóły techniczne i źródła"),
+  "age": ("report-age", "Wiek domeny"),
+  "tls": ("report-tls", "Połączenie TLS"),
+  "seller": ("report-seller", "Firmy i identyfikatory"),
+  "vat": ("report-seller", "Wynik sprawdzenia VAT"),
+  "legal": ("report-legal", "Informacje na stronie")
+} %}
+<ul>
+  {% for key, text in facts %}
+    {% set target, label = sources[key] %}
+    <li>{{ text }} <a href="#{{ target }}">{{ label }}</a></li>
+  {% endfor %}
+</ul>
+<p class="hint">Sprawdź dane sprzedawcy i warunki zakupu w źródłach raportu przed podjęciem decyzji.</p>

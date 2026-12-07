@@ -6,8 +6,16 @@
     <p class="hint">{{ report.started_at }} · {{ report.final_url }}</p>
   </div>
 
+  {% if summary_id %}
+    <section class="block" aria-labelledby="ai-summary-heading">
+      <h2 id="ai-summary-heading">Podsumowanie AI</h2>
+      <button type="button" data-summary-id="{{ summary_id }}">Podsumuj z AI</button>
+      <div id="ai-summary-output" aria-live="polite"></div>
+    </section>
+  {% endif %}
+
   <div class="metrics">
-    <article>
+    <article id="report-age">
       <h3>Wiek domeny</h3>
       {% set age = report.checks.domain_age %}
       <p class="metric">
@@ -15,7 +23,7 @@
       </p>
       <p>{{ age.message }}</p>
     </article>
-    <article>
+    <article id="report-tls">
       <h3>Połączenie TLS</h3>
       {% set tls = report.checks.tls %}
       <p class="metric">
@@ -44,7 +52,7 @@
     </article>
   </div>
 
-  <section class="block">
+  <section class="block" id="report-seller">
     <h2>Firmy i identyfikatory</h2>
     <p>{{ report.seller.message }}</p>
     {% if report.seller.status == 'declared' %}
@@ -92,7 +100,7 @@
     {% endfor %}
   </section>
 
-  <section class="block">
+  <section class="block" id="report-legal">
     <h2>Informacje na stronie</h2>
     {% set legal = report.checks.legal_links %}
     {% if legal.status == 'ok' %}
@@ -108,7 +116,7 @@
     <p class="hint">Wykrycie odnośnika nie potwierdza treści ani poprawności dokumentu.</p>
   </section>
 
-  <details class="block">
+  <details class="block" id="report-pages">
     <summary>Szczegóły techniczne i źródła</summary>
     <ul>
       {% for page in report.pages %}

@@ -53,4 +53,34 @@ async function analyzeShop(event) {
   }
 }
 
+async function summarizeReport(event) {
+  // Przycisk jest częścią raportu wstawianego po zakończeniu skanu.
+  const trigger = event.target.closest('[data-summary-id]');
+  if (!trigger || trigger.disabled) return;
+  const output = result.querySelector('#ai-summary-output');
+  trigger.disabled = true;
+  output.textContent = 'Tworzenie podsumowania…';
+  try {
+    const response = await fetch('/summary', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-CSRF-Token': token},
+      body: JSON.stringify({report_id: trigger.dataset.summaryId})
+    });
+    const contentType = (response.headers.get('Content-Type') || '').split(';')[0];
+    if (!response.ok || contentType !== 'text/html') {
+      const error = contentType === 'application/json' ? await response.json() : {};
+      throw new Error(error.error || 'Podsumowanie AI jest niedostępne.');
+    }
+    // Odpowiedź jest szablonem Flask wypełnionym faktami z raportu.
+    output.innerHTML = await response.text();
+    trigger.hidden = true;
+  } catch (problem) {
+    output.textContent = problem instanceof TypeError
+      ? 'Nie udało się połączyć z serwerem. Spróbuj ponownie.'
+      : problem.message;
+    trigger.disabled = false;
+  }
+}
+
 form.addEventListener('submit', analyzeShop);
+result.addEventListener('click', summarizeReport);

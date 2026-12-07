@@ -7,12 +7,15 @@ import subprocess
 import sys
 import threading
 import time
+from collections import OrderedDict, deque
+from dataclasses import dataclass
 from ipaddress import ip_address
 from math import ceil
 from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request, session
 
+import ai_summary
 from company import ROLE_LABELS
 from network import MAX_URL_LENGTH
 from scanner import analyze_shop
@@ -60,6 +63,26 @@ CLIENT_INTERVAL_SECONDS = 60
 PUBLIC_SCAN_TIMEOUT = 135
 next_scan_at = 0.0
 client_next_scan_at = {}
+summary_key = os.environ.get("SKLEPSKAN_OPENAI_API_KEY", "").strip()
+summary_model = os.environ.get("SKLEPSKAN_OPENAI_MODEL", "").strip() or ai_summary.DEFAULT_MODEL
+summary_reports = OrderedDict()
+summary_reports_lock = threading.Lock()
+summary_lock = threading.Lock()
+summary_attempts = deque()
+SUMMARY_TTL = 300
+SUMMARY_REPORT_LIMIT = 32
+SUMMARY_HOURLY_LIMIT = 30
+
+
+@dataclass
+class SummaryReport:
+    """Krótko przechowuje wybrane fakty i wynik dla jednej sesji."""
+
+    owner: str
+    expires: float
+    facts: dict
+    important: list
+    selected: list | None = None
 
 
 @app.before_request
@@ -116,6 +139,29 @@ def index():
         session["token"] = secrets.token_urlsafe(32)
     # Token CSRF wiąże wysłanie formularza z sesją, która pobrała stronę.
     return render_template("index.html", token=session["token"])
+
+
+def valid_csrf():
+    """Sprawdza, czy żądanie pochodzi z sesji, która pobrała formularz."""
+    token = request.headers.get("X-CSRF-Token", "")
+    expected = session.get("token", "")
+    return bool(expected and token.isascii() and secrets.compare_digest(token, expected))
+
+
+def remember_summary_report(report):
+    """Przechowuje ograniczoną liczbę zestawów faktów pod losowymi identyfikatorami."""
+    report_id = secrets.token_urlsafe(24)
+    facts, important = ai_summary.report_facts(report)
+    with summary_reports_lock:
+        now = time.monotonic()
+        while summary_reports and next(iter(summary_reports.values())).expires <= now:
+            summary_reports.popitem(last=False)
+        if len(summary_reports) >= SUMMARY_REPORT_LIMIT:
+            summary_reports.popitem(last=False)
+        summary_reports[report_id] = SummaryReport(
+            session["token"], now + SUMMARY_TTL, facts, important
+        )
+    return report_id
 
 
 def client_address():
@@ -195,14 +241,7 @@ def analyze():
     if not isinstance(data, dict):
         return jsonify(error="Niepoprawne dane formularza."), 400
 
-    token = request.headers.get("X-CSRF-Token", "")
-    expected_token = session.get("token", "")
-    # compare_digest dla str przyjmuje ASCII. Inny zapis odrzucamy przed porównaniem.
-    if (
-        not expected_token
-        or not token.isascii()
-        or not secrets.compare_digest(token, expected_token)
-    ):
+    if not valid_csrf():
         return jsonify(error="Odśwież stronę i spróbuj ponownie."), 403
 
     address = data.get("address")
@@ -227,8 +266,10 @@ def analyze():
             report = analyze_shop(address.strip())
         # Jinja zamienia znaki HTML z obcych źródeł na bezpieczny tekst (escaping).
         has_html = any(page["status"] == "ok" for page in report["pages"])
+        summary_id = remember_summary_report(report) if summary_key else None
         return render_template(
-            "report.html", report=report, roles=ROLE_LABELS, has_html=has_html
+            "report.html", report=report, roles=ROLE_LABELS, has_html=has_html,
+            summary_id=summary_id,
         )
     except ValueError:
         return jsonify(
@@ -247,6 +288,43 @@ def analyze():
     finally:
         # Blokadę trzeba zwolnić również po błędzie, inaczej kolejny skan nie ruszy.
         scan_lock.release()
+
+
+@app.post("/summary")
+def summarize():
+    """Podsumowuje raport bieżącej sesji z limitem wywołań modelu."""
+    if not summary_key:
+        return jsonify(error="Podsumowanie AI jest wyłączone."), 404
+    if not valid_csrf():
+        return jsonify(error="Odśwież stronę i spróbuj ponownie."), 403
+    data = request.get_json(silent=True)
+    report_id = data.get("report_id") if isinstance(data, dict) else None
+    if not isinstance(report_id, str) or len(report_id) != 32:
+        return jsonify(error="Niepoprawny identyfikator raportu."), 400
+    with summary_reports_lock:
+        report = summary_reports.get(report_id)
+        if not report or report.owner != session["token"] or report.expires <= time.monotonic():
+            return jsonify(error="Raport wygasł lub jest niedostępny. Uruchom nowy skan."), 404
+    if report.selected is not None:
+        return render_template("summary.html", facts=report.selected)
+    if not summary_lock.acquire(blocking=False):
+        return jsonify(error="Trwa generowanie podsumowania. Spróbuj ponownie za chwilę."), 429
+    try:
+        if report.selected is None:
+            now = time.monotonic()
+            while summary_attempts and summary_attempts[0] <= now - 3600:
+                summary_attempts.popleft()
+            if len(summary_attempts) >= SUMMARY_HOURLY_LIMIT:
+                return jsonify(error="Osiągnięto godzinowy limit podsumowań."), 429
+            summary_attempts.append(now)
+            report.selected = ai_summary.select_facts(
+                report.facts, report.important, summary_key, summary_model
+            )
+        return render_template("summary.html", facts=report.selected)
+    except ai_summary.SummaryUnavailable:
+        return jsonify(error="Podsumowanie AI jest niedostępne. Raport pozostaje dostępny."), 503
+    finally:
+        summary_lock.release()
 
 
 if __name__ == "__main__":

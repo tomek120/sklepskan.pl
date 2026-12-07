@@ -77,3 +77,11 @@ Skaner wymaga publicznego DNS oraz połączeń HTTP(S) do badanych domen i źró
 ## Ograniczenia
 
 Raport nie potwierdza uczciwości sklepu ani związku firmy z domeną. Nie wykonuje JavaScript i analizuje najwyżej cztery dodatkowe unikalne strony. Dopasowania tekstowe mogą pomijać lub błędnie interpretować informacje. Błąd źródła nie oznacza braku danych, a obecność linku nie potwierdza poprawności dokumentu.
+
+## Podsumowanie AI
+
+Aby włączyć prototyp, ustaw `SKLEPSKAN_OPENAI_API_KEY` w środowisku aplikacji i uruchom ją ponownie. W Azure dodaj klucz w **Settings → Environment variables**. Opcjonalne `SKLEPSKAN_OPENAI_MODEL` wybiera model obsługujący ustrukturyzowane odpowiedzi. Domyślny model to `gpt-4.1-mini`.
+
+Po skanie kliknij **Podsumuj z AI**. Do OpenAI trafiają wyłącznie krótkie fakty przygotowane z wyników skanera. Model wybiera fakty, a aplikacja pokazuje ich zweryfikowane identyfikatory jako odnośniki do sekcji raportu. Raport działa także bez klucza lub przy awarii usługi AI.
+
+Podsumowanie można wygenerować w ciągu 5 minut od skanu w tej samej sesji. Na jednej instancji aplikacja wykonuje do 30 prób na godzinę i przechowuje do 32 zestawów faktów w pamięci. Ponowne odczytanie gotowego podsumowania nie wywołuje modelu. Żądania do API mogą naliczać koszty na koncie OpenAI.
