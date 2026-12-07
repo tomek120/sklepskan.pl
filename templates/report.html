@@ -1,12 +1,9 @@
 {# Jinja wykonuje pętle i warunki na serwerze. Do przeglądarki trafia już HTML. #}
 <section class="report">
   <div class="report-heading">
-    <div>
-      <p class="eyebrow">RAPORT ANALIZY</p>
-      <h2>{{ report.technical_host }}</h2>
-      <p class="hint">{{ report.started_at }} · {{ report.final_url }}</p>
-    </div>
-    <button type="button" id="download" class="secondary">Pobierz JSON</button>
+    <p class="eyebrow">RAPORT ANALIZY</p>
+    <h2>{{ report.technical_host }}</h2>
+    <p class="hint">{{ report.started_at }} · {{ report.final_url }}</p>
   </div>
 
   <div class="metrics">
@@ -121,7 +118,6 @@
         <li>{{ check.source }} · {{ check.message }}</li>
       {% endfor %}
     </ul>
-    <p>Pełne dane są dostępne po wybraniu „Pobierz JSON”.</p>
   </details>
   <aside class="limitations">
     <h3>Zakres i ograniczenia</h3>

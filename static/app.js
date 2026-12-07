@@ -8,17 +8,6 @@ const emptyState = document.querySelector('#empty');
 const addressInput = document.querySelector('#address');
 const token = document.querySelector('meta[name="csrf-token"]').content;
 
-function downloadReport(report) {
-  // Blob to plik w pamięci przeglądarki. Nie trzeba zapisywać go na serwerze.
-  const file = new Blob([JSON.stringify(report, null, 2)], {type: 'application/json'});
-  const url = URL.createObjectURL(file);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'sklepskan-raport.json';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 async function analyzeShop(event) {
   // Zatrzymujemy zwykłe wysłanie formularza, żeby strona się nie przeładowała.
   event.preventDefault();
@@ -37,19 +26,18 @@ async function analyzeShop(event) {
       headers: {'Content-Type': 'application/json', 'X-CSRF-Token': token},
       body: JSON.stringify({address: addressInput.value})
     });
-    const contentType = response.headers.get('Content-Type') || '';
-    if (!contentType.includes('application/json')) {
-      throw new Error('Serwer nie zwrócił raportu. Spróbuj ponownie za chwilę.');
-    }
-    const data = await response.json();
+    const contentType = (response.headers.get('Content-Type') || '').split(';')[0];
     if (!response.ok) {
-      throw new Error(data.error || 'Nie udało się wykonać analizy.');
+      const error = contentType === 'application/json' ? await response.json() : {};
+      throw new Error(error.error || 'Nie udało się wykonać analizy.');
+    }
+    if (contentType !== 'text/html') {
+      throw new Error('Serwer nie zwrócił raportu. Spróbuj ponownie za chwilę.');
     }
     // To HTML naszego szablonu, nie surowa strona badanego sklepu.
     // Jinja po stronie Pythona escapuje wstawiane dane. Nie dodawaj tam filtra safe.
-    result.innerHTML = data.html;
+    result.innerHTML = await response.text();
     result.focus();
-    document.querySelector('#download').addEventListener('click', () => downloadReport(data.report));
   } catch (problem) {
     errorMessage.textContent = problem.message;
     if (problem instanceof TypeError) {

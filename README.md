@@ -9,7 +9,7 @@ Aplikacja OSINT zbierająca publiczne informacje o sklepach internetowych. Rapor
 - Wiele polskich NIP-ów, suma kontrolna, dane firm z wykazu VAT Ministerstwa Finansów.
 - Rozpoznawanie deklarowanej roli sprzedawcy i operatora płatności na podstawie kontekstu.
 - Wykrywanie niemieckich VAT ID bez weryfikacji rejestrowej.
-- Strona we Flask, interfejs konsolowy i pobieranie raportu JSON.
+- Strona we Flask i interfejs konsolowy z opcjonalnym zapisem raportu JSON.
 
 ## Uruchomienie w Windows / PowerShell
 
@@ -53,7 +53,7 @@ Program nie nadpisuje istniejącego pliku JSON. Testy korzystają z kontrolowany
 4. Otwórz domyślny adres HTTPS aplikacji. Sprawdź formularz i wykonaj analizę publicznej domeny. Sprawdź w raporcie, czy skaner pobrał HTML i dane DNS oraz RDAP. Jeśli Azure nie uruchomi aplikacji, zajrzyj do logów kompilacji i **Log stream** w portalu.
 5. W aplikacji Azure otwórz **Custom domains** i dodaj `sklepskan.pl`. W strefie DNS cyber_Folks wpisz rekord `A` dla domeny głównej i rekord `TXT` dla `asuid` z wartościami podanymi przez Azure. Dla opcjonalnego `www.sklepskan.pl` dodaj też domenę w Azure, rekord `CNAME` dla `www` i rekord `TXT` dla `asuid.www`. Po weryfikacji powiąż certyfikat w Azure i dopisz potwierdzone hosty do `SKLEPSKAN_ALLOWED_HOSTS`, oddzielając je przecinkami. [Instrukcja domen i certyfikatów w Microsoft Learn](https://learn.microsoft.com/azure/app-service/app-service-web-tutorial-custom-domain)
 
-Gunicorn dopuszcza jedną analizę naraz. Kolejna może ruszyć najwcześniej po 10 sekundach, a dla tego samego adresu klienta po 60 sekundach. Proces analizy ma do 135 sekund, w Linuksie do 256 MiB przestrzeni adresowej, a raport JSON do 512 KiB. Pełny raport zapiszesz przyciskiem **Pobierz JSON**. Te limity obowiązują w obrębie jednej instancji, dlatego przy skalowaniu potrzebny będzie współdzielony limit.
+Gunicorn dopuszcza jedną analizę naraz. Kolejna może ruszyć najwcześniej po 10 sekundach, a dla tego samego adresu klienta po 60 sekundach. Proces analizy ma do 135 sekund i w Linuksie do 256 MiB przestrzeni adresowej. Wewnętrzny raport ma limit 512 KiB. Te limity obowiązują w obrębie jednej instancji, dlatego przy skalowaniu potrzebny będzie współdzielony limit.
 
 Przy pierwszym wdrożeniu zostaw logowanie z hasłem oraz **HTTPS Only**. W standardowym App Service możesz włączyć `SKLEPSKAN_TRUST_AZURE_PROXY=1` po sprawdzeniu, że cały ruch wchodzi przez frontend Azure i ostatni wpis w `X-Forwarded-For` pochodzi z tego frontendu. Bez tej opcji limit bierze adres bezpośredniego połączenia, więc użytkownicy wspólnego proxy mogą dzielić limit. Jeśli po weryfikacji chcesz udostępnić aplikację bez hasła, ustaw `SKLEPSKAN_OPEN_ACCESS=1` i usuń `SKLEPSKAN_ACCESS_PASSWORD`.
 

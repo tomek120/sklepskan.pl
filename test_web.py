@@ -164,6 +164,7 @@ class WebTests(unittest.TestCase):
     def test_success_and_escaping(self):
         report = sample_report()
         report["technical_host"] = "<script>alert(1)</script>"
+        report["internal_test_marker"] = "Dane wewnętrzne skanera"
         report["findings"] = [
             dict(
                 nip="5170441148",
@@ -175,14 +176,17 @@ class WebTests(unittest.TestCase):
         with patch.object(web, "analyze_shop", return_value=report):
             response = self.post({"address": "example.com"})
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Czynny", response.json["html"])
-        self.assertNotIn("<script>", response.json["html"])
-        self.assertEqual(response.json["report"], report)
+        self.assertEqual(response.mimetype, "text/html")
+        html = response.get_data(as_text=True)
+        self.assertIn("Czynny", html)
+        self.assertNotIn("Dane wewnętrzne skanera", html)
+        parsed = BeautifulSoup(html, "html.parser")
+        self.assertIsNone(parsed.select_one("script, pre, #download, [download]"))
 
     def test_no_html(self):
         with patch.object(web, "analyze_shop", return_value=sample_report()):
             response = self.post({"address": "example.com"})
-        self.assertIn("analiza NIP nie została wykonana", response.json["html"])
+        self.assertIn("analiza NIP nie została wykonana", response.get_data(as_text=True))
 
     def test_validation_releases_lock(self):
         with patch.object(web, "analyze_shop", side_effect=ValueError("bad")):

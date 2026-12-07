@@ -21,7 +21,7 @@ from scan_worker import RESOURCE_LIMIT
 # Flask odbiera żądania przeglądarki. Skaner nie zależy od Flask.
 app = Flask(__name__)
 public_mode = os.environ.get("SKLEPSKAN_PUBLIC") == "1"
-access_password = ""
+access_password = None
 trust_azure_proxy = False
 if public_mode:
     allowed_hosts = {
@@ -190,7 +190,7 @@ def run_public_scan(address):
 
 @app.post("/analyze")
 def analyze():
-    """POST /analyze: odbieramy JSON, uruchamiamy skaner i zwracamy raport."""
+    """Odbiera adres sklepu i zwraca gotowy fragment HTML raportu."""
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="Niepoprawne dane formularza."), 400
@@ -227,10 +227,9 @@ def analyze():
             report = analyze_shop(address.strip())
         # Jinja zamienia znaki HTML z obcych źródeł na bezpieczny tekst (escaping).
         has_html = any(page["status"] == "ok" for page in report["pages"])
-        html = render_template(
+        return render_template(
             "report.html", report=report, roles=ROLE_LABELS, has_html=has_html
         )
-        return jsonify(html=html, report=report)
     except ValueError:
         return jsonify(
             error="Niepoprawny adres. Podaj np. sklep.pl lub https://sklep.pl."
