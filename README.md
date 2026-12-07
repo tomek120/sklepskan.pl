@@ -48,7 +48,6 @@ Program nie nadpisuje istniejącego pliku JSON. Testy korzystają z kontrolowany
 | `templates/`, `static/` | HTML, CSS i JavaScript strony |
 | `test_*.py`, `tests/fixtures/` | Testy i przykładowe dane |
 
-Przebieg działania wyjaśnia [JAK_DZIALA.md](JAK_DZIALA.md). Zakres sprawdzenia kodu i pozostałe ograniczenia opisuje [WERYFIKACJA.md](WERYFIKACJA.md).
 
 ## Ograniczenia
 
