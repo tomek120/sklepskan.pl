@@ -113,8 +113,15 @@
 
   <details class="block">
     <summary>Szczegóły techniczne i źródła</summary>
-    {# tojson zapisuje słownik jako JSON i chroni znaki mogące tworzyć HTML. #}
-    <pre>{{ report|tojson(indent=2) }}</pre>
+    <ul>
+      {% for page in report.pages %}
+        <li>{{ page.source }} · {{ page.status }}</li>
+      {% endfor %}
+      {% for check in report.checks.values() if check.source %}
+        <li>{{ check.source }} · {{ check.message }}</li>
+      {% endfor %}
+    </ul>
+    <p>Pełne dane są dostępne po wybraniu „Pobierz JSON”.</p>
   </details>
   <aside class="limitations">
     <h3>Zakres i ograniczenia</h3>

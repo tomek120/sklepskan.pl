@@ -8,6 +8,7 @@ czyli wykorzystania skanera do odpytywania prywatnej sieci serwera.
 import http.client
 import ipaddress
 import json
+import os
 import re
 import socket
 import ssl
@@ -22,6 +23,14 @@ import tldextract
 
 
 MAX_PAGE_BYTES = 2_000_000
+MAX_URL_LENGTH = 2048
+
+# Dodatkowe zakresy, do których skaner nie może się łączyć w tym wdrożeniu.
+BLOCKED_NETWORKS = tuple(
+    ipaddress.ip_network(value.strip())
+    for value in os.environ.get("SKLEPSKAN_BLOCKED_NETWORKS", "").split(",")
+    if value.strip()
+)
 
 
 MAX_REDIRECTS = 5
@@ -82,6 +91,8 @@ def normalize_url(value):
     if not isinstance(value, str):
         raise ValueError("Adres musi być tekstem.")
     value = value.strip()
+    if len(value) > MAX_URL_LENGTH:
+        raise ValueError("Adres przekracza dozwolony rozmiar.")
     if not value or any(ord(c) < 32 or ord(c) == 127 for c in value) or "\\" in value:
         raise ValueError("Pusty adres lub niedozwolone znaki w URL.")
     if "://" not in value:
@@ -110,7 +121,10 @@ def normalize_url(value):
         host_part = host
     path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~")
     query = quote(parts.query, safe="%=&?/:@!$'()*+,;~-._")
-    return urlunsplit((scheme, host_part, path, query, ""))
+    url = urlunsplit((scheme, host_part, path, query, ""))
+    if len(url) > MAX_URL_LENGTH:
+        raise ValueError("Adres przekracza dozwolony rozmiar.")
+    return url
 
 
 def public_address(value):
@@ -131,6 +145,7 @@ def public_address(value):
         and not address.is_multicast
         and not address.is_reserved
         and not address.is_unspecified
+        and not any(address in network for network in BLOCKED_NETWORKS)
     )
 
 

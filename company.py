@@ -4,6 +4,7 @@ import copy
 import json
 import re
 from datetime import datetime
+from itertools import islice
 from urllib.parse import urlencode, urlsplit
 from zoneinfo import ZoneInfo
 from bs4 import Comment, NavigableString
@@ -15,6 +16,8 @@ from network import (
 
 
 MAX_VAT_LOOKUPS = 10
+MAX_OBSERVATIONS = 100
+MAX_CONTEXT = 600
 
 
 VAT_BASE = "https://wykazpodatnikowvat.mf.gov.pl/api"
@@ -162,9 +165,15 @@ def structured_identifiers(soup):
                         if not isinstance(name, str):
                             name = None
                         context = json.dumps(
-                            {field: value, "name": name}, ensure_ascii=False
+                            {
+                                field: value[:MAX_CONTEXT],
+                                "name": name[:MAX_CONTEXT] if name else None,
+                            },
+                            ensure_ascii=False,
                         )
-                        identifiers.append({"value": value, "context": context[:600]})
+                        identifiers.append({"value": value, "context": context[:MAX_CONTEXT]})
+                        if len(identifiers) >= MAX_OBSERVATIONS:
+                            return identifiers
     return identifiers
 
 
@@ -172,10 +181,14 @@ def short_context(text, start, end, margin=220):
     """Krótki cytat wokół numeru; granice przesuwamy, aby nie ucinać słów."""
     start = max(0, start - margin)
     end = min(len(text), end + margin)
-    while start > 0 and not text[start - 1].isspace():
+    # Na granicy długiego słowa rozszerzamy cytat najwyżej o 30 znaków.
+    earliest = max(0, start - 30)
+    latest = min(len(text), end + 30)
+    while start > earliest and not text[start - 1].isspace():
         start -= 1
-    while end < len(text) and not text[end].isspace():
+    while end < latest and not text[end].isspace():
         end += 1
+    end = min(end, start + MAX_CONTEXT - 2)
     context = text[start:end]
     if start > 0:
         context = "…" + context
@@ -241,10 +254,15 @@ def extract_nips(soup, source, blocks=None, identifiers=None):
     if identifiers is None:
         identifiers = structured_identifiers(soup)
     for index, block in enumerate(blocks):
+        remaining = MAX_OBSERVATIONS - len(evidence) - len(warnings)
+        if remaining <= 0:
+            break
         combined_block, adjacent = adjacent_company_context(blocks, index)
-        matches = list(NIP_PATTERN.finditer(block))
-        block_nips = {normalize_nip(m.group("number")) for m in matches}
-        for match in matches:
+        matches = list(islice(NIP_PATTERN.finditer(block), remaining + 1))
+        # Nadmiarowe dopasowanie oznacza, że nie przypisujemy roli z całego bloku.
+        matched_nips = {normalize_nip(match.group("number")) for match in matches}
+        has_single_nip = len(matches) <= remaining and len(matched_nips) == 1
+        for match in matches[:remaining]:
             raw = match.group("number")
             nip = normalize_nip(raw)
             context = short_context(block, match.start(), match.end())
@@ -259,11 +277,11 @@ def extract_nips(soup, source, blocks=None, identifiers=None):
                 continue
             # Do analizy roli używaj całego lokalnego bloku. Skrót służy tylko
             # do wyświetlania. W bloku z różnymi NIP-ami nie przypisuj roli firmie.
-            use_full_block = len(block_nips) == 1 and len(block) <= 5000
+            use_full_block = has_single_nip and len(block) <= 5000
             analysis_context = combined_block if use_full_block else context
             role = declared_role(analysis_context) if use_full_block else "ambiguous"
             if adjacent and use_full_block:
-                context = analysis_context
+                context = analysis_context[:MAX_CONTEXT]
             item = {
                 "nip": nip,
                 "source": source,
@@ -281,6 +299,8 @@ def extract_nips(soup, source, blocks=None, identifiers=None):
                 evidence.append(item)
     # JSON-LD to deklaracja autora strony, nie niezależny rejestr.
     for entry in identifiers:
+        if len(evidence) + len(warnings) >= MAX_OBSERVATIONS:
+            break
         nip = normalize_nip(entry["value"])
         if not re.fullmatch(r"[0-9]{10}", nip):
             continue
@@ -320,7 +340,7 @@ def extract_german_vat_ids(soup, source, blocks=None, identifiers=None):
             digits = re.sub(r"[ \t.\-]", "", match.group("number"))
             if len(digits) != 9:
                 continue
-            context = block[max(0, match.start() - 180) : match.end() + 100]
+            context = short_context(block, match.start(), match.end())
             item = {
                 "identifier": "DE" + digits,
                 "country": "DE",
@@ -331,6 +351,8 @@ def extract_german_vat_ids(soup, source, blocks=None, identifiers=None):
             }
             if item not in items:
                 items.append(item)
+                if len(items) >= MAX_OBSERVATIONS:
+                    return items
     for entry in identifiers:
         normalized = re.sub(r"[\s.-]", "", entry["value"]).upper()
         if re.fullmatch(r"DE[0-9]{9}", normalized):
@@ -344,6 +366,8 @@ def extract_german_vat_ids(soup, source, blocks=None, identifiers=None):
             }
             if item not in items:
                 items.append(item)
+                if len(items) >= MAX_OBSERVATIONS:
+                    return items
     return items
 
 

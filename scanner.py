@@ -32,6 +32,8 @@ from company import (
 
 
 MAX_EXTRA_PAGES = 4
+MAX_REPORT_LINKS = 100
+MAX_LINK_TEXT = 240
 
 
 SCAN_SECONDS = 120
@@ -80,8 +82,12 @@ def collect_links(soup, base_url):
         ):
             labels.append("O firmie")
         if labels:
-            item = links.setdefault(url, {"url": url, "text": text, "labels": []})
+            item = links.setdefault(
+                url, {"url": url, "text": text[:MAX_LINK_TEXT], "labels": []}
+            )
             item["labels"] = sorted(set(item["labels"] + labels))
+            if len(links) >= MAX_REPORT_LINKS:
+                break
     return list(links.values())
 
 
@@ -194,6 +200,7 @@ def new_report(url):
         "extraction_warnings": [],
         "limitations": [
             "Analiza ograniczona do strony startowej i wybranych podstron; bez wykonywania JavaScript.",
+            "Raport uwzględnia do 100 odnośników oraz do 100 obserwacji każdego rodzaju na stronę.",
             "Nazwy i role w HTML/JSON-LD są deklaracjami autora strony.",
             "Brak danych nie oznacza zagrożenia; poprawny TLS lub NIP nie gwarantuje uczciwości.",
             "Każdy unikalny polski NIP sprawdzamy raz; ponowne uruchomienie zużywa limit API.",
