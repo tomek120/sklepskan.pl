@@ -1,4 +1,5 @@
-"""Analiza sklepu. Funkcja analyze_shop zwraca raport dla konsoli lub przyszłej strony WWW."""
+"""Skaner: organizuje pracę network.py i company.py, ale niczego nie wyświetla."""
+
 import hashlib
 import re
 import time
@@ -25,6 +26,8 @@ from company import (
     is_valid_nip,
     polish_date,
     summarize_seller,
+    structured_identifiers,
+    text_blocks,
 )
 
 
@@ -63,12 +66,18 @@ def collect_links(soup, base_url):
             continue
         try:
             url = normalize_url(urljoin(base_url, raw))
-        except (ValueError, UnicodeError):
+        except ValueError:
             continue
         text = tag.get_text(" ", strip=True)
         searchable = plain(text + " " + unquote(urlsplit(url).path))
-        labels = [label for label, pattern in LEGAL_PATTERNS.items() if re.search(pattern, searchable)]
-        if re.search(r"\b(?:o[\s-]+nas|about|informacje[\s-]+o[\s-]+(?:sklepie|firmie)|informacje[\s-]+prawne|legal|impressum)\b", searchable):
+        labels = []
+        for label, pattern in LEGAL_PATTERNS.items():
+            if re.search(pattern, searchable):
+                labels.append(label)
+        if re.search(
+            r"\b(?:o[\s-]+nas|about|informacje[\s-]+o[\s-]+(?:sklepie|firmie)|informacje[\s-]+prawne|legal|impressum)\b",
+            searchable,
+        ):
             labels.append("O firmie")
         if labels:
             item = links.setdefault(url, {"url": url, "text": text, "labels": []})
@@ -78,30 +87,40 @@ def collect_links(soup, base_url):
 
 def rank_company_pages(links, base_url):
     """Kolejność pobierania i jej powód, również dla przyszłego interfejsu WWW."""
-    priorities = {"Kontakt": 0, "Regulamin": 1, "O firmie": 2, "Polityka prywatności": 3}
+    priorities = {
+        "Kontakt": 0,
+        "Regulamin": 1,
+        "O firmie": 2,
+        "Polityka prywatności": 3,
+    }
     candidates = []
     seen = {base_url}
     for link in links:
         url = link["url"]
         if url in seen or urlsplit(url).hostname != urlsplit(base_url).hostname:
             continue
-        labels = [label for label in link["labels"] if label in priorities]
+        labels = []
+        for label in link["labels"]:
+            if label in priorities:
+                labels.append(label)
         if not labels:
             continue
         label = min(labels, key=priorities.get)
         text = plain(link.get("text", "") + " " + unquote(urlsplit(url).path))
         # Ogólne FAQ i newsletter mają mniejszą wartość niż dane firmy.
         secondary = bool(re.search(r"\b(?:faq|newsletter)\b", text))
-        candidates.append({"url": url, "text": link.get("text", ""), "category": label,
-                           "priority": priorities[label] + (10 if secondary else 0),
-                           "reason": "Dopasowany link: " + label,
-                           "secondary": secondary})
+        candidates.append(
+            {
+                "url": url,
+                "text": link.get("text", ""),
+                "category": label,
+                "priority": priorities[label] + (10 if secondary else 0),
+                "reason": "Dopasowany link: " + label,
+                "secondary": secondary,
+            }
+        )
         seen.add(url)
     return sorted(candidates, key=lambda item: item["priority"])
-
-
-def choose_company_pages(links, base_url):
-    return [item["url"] for item in rank_company_pages(links, base_url)[:MAX_EXTRA_PAGES]]
 
 
 def content_fingerprint(page):
@@ -111,7 +130,9 @@ def content_fingerprint(page):
 
 def page_details(page):
     """Metadane do raportu; bez dużej zawartości HTML."""
-    return {key: value for key, value in page.items() if key != "data"}
+    details = dict(page)
+    details.pop("data", None)
+    return details
 
 
 def fetch_company_pages(page, soup, links, final_url, deadline, report):
@@ -147,95 +168,197 @@ def fetch_company_pages(page, soup, links, final_url, deadline, report):
         seen.add(fetched["source"])
         if duplicate_of:
             candidate["status"] = "duplicate"
-            report["duplicates"].append({"source": sub_url, "duplicate_of": duplicate_of})
+            report["duplicates"].append(
+                {"source": sub_url, "duplicate_of": duplicate_of}
+            )
             continue
         fingerprints[fingerprint] = fetched["source"]
         pages.append((fetched, page_soup(fetched)))
     return pages
 
 
-def analyze_shop(user_input, skip_vat=False):
-    started = utc_now()
-    deadline = time.monotonic() + SCAN_SECONDS
-    url = normalize_url(user_input)
-    report = {"started_at": started, "input_url": url, "checks": {}, "pages": [],
-              "schema_version": 2, "links": [], "page_selection": [], "duplicates": [],
-              "scope": {"max_extra_pages": MAX_EXTRA_PAGES, "javascript": False},
-              "findings": [], "foreign_identifiers": [], "extraction_warnings": [], "limitations": [
-                  "Analiza ograniczona do strony startowej i wybranych podstron; bez wykonywania JavaScript.",
-                  "Nazwy i role w HTML/JSON-LD są deklaracjami autora strony.",
-                  "Brak danych nie oznacza zagrożenia; poprawny TLS lub NIP nie gwarantuje uczciwości.",
-                  "Pamięć wyników VAT działa tylko w tej analizie; ponowne uruchomienie zużywa limit API.",
-                  "Wykrywanie zagranicznych VAT ID obejmuje obecnie format niemiecki DE; bez weryfikacji rejestrowej.",
-              ]}
-    page = fetch_resource(url, deadline)
-    final_url = page["source"] if page["status"] == "ok" else url
-    host = urlsplit(final_url).hostname
-    domain = registrable_domain(host)
-    report.update({"final_url": final_url, "technical_host": host, "registrable_domain": domain,
-                   "redirects": page["data"].get("redirects", [])})
-    report["checks"]["domain_age"] = check_domain_age(host, deadline)
-    report["checks"]["tls"] = check_tls(host, deadline)
+def new_report(url):
+    """Zwykły słownik: może go odczytać strona, konsola i zapis JSON."""
+    return {
+        "schema_version": 2,
+        "started_at": utc_now(),
+        "input_url": url,
+        "checks": {},
+        "pages": [],
+        "links": [],
+        "page_selection": [],
+        "duplicates": [],
+        "scope": {"max_extra_pages": MAX_EXTRA_PAGES, "javascript": False},
+        "findings": [],
+        "foreign_identifiers": [],
+        "extraction_warnings": [],
+        "limitations": [
+            "Analiza ograniczona do strony startowej i wybranych podstron; bez wykonywania JavaScript.",
+            "Nazwy i role w HTML/JSON-LD są deklaracjami autora strony.",
+            "Brak danych nie oznacza zagrożenia; poprawny TLS lub NIP nie gwarantuje uczciwości.",
+            "Każdy unikalny polski NIP sprawdzamy raz; ponowne uruchomienie zużywa limit API.",
+            "Wykrywanie zagranicznych VAT ID obejmuje format niemiecki DE; bez weryfikacji rejestrowej.",
+        ],
+    }
+
+
+def technical_checks(host, domain, deadline):
+    """Każda kontrola zwraca status, dane, źródło, opis i czas sprawdzenia."""
+    checks = {
+        "domain_age": check_domain_age(host, deadline),
+        "tls": check_tls(host, deadline),
+    }
     if domain:
-        report["checks"]["mx"] = check_dns(domain, "MX", deadline)
-        report["checks"]["spf"] = check_dns(domain, "TXT", deadline, "v=spf1")
-        report["checks"]["dmarc"] = check_dns(domain, "TXT", deadline, "v=DMARC1")
+        checks["mx"] = check_dns(domain, "MX", deadline)
+        checks["spf"] = check_dns(domain, "TXT", deadline, "v=spf1")
+        checks["dmarc"] = check_dns(domain, "TXT", deadline, "v=DMARC1")
     else:
-        for key in ("mx", "spf", "dmarc"):
-            report["checks"][key] = outcome("unknown", message="Nie ustalono domeny do analizy poczty.")
-    if page["status"] != "ok":
-        report["pages"].append(page_details(page))
-        report["checks"]["legal_links"] = outcome("unknown", source=url, message="Nie pobrano strony startowej.")
-        report["seller"] = outcome("unknown", message="Brak HTML do analizy podmiotów.")
-        report["finished_at"] = utc_now()
-        return report
-    soup = page_soup(page)
-    links = collect_links(soup, final_url)
-    report["links"] = links
-    report["checks"]["legal_links"] = outcome("ok", {
-        label: [link["url"] for link in links if label in link["labels"]] for label in LEGAL_PATTERNS
-    }, final_url, "Dopasowano odnośniki; nie oceniono poprawności dokumentów.")
-    pages = fetch_company_pages(page, soup, links, final_url, deadline, report)
+        for name in ("mx", "spf", "dmarc"):
+            checks[name] = outcome(
+                "unknown", message="Nie ustalono domeny do analizy poczty."
+            )
+    return checks
+
+
+def collect_company_evidence(pages, report):
+    """Grupuje obserwacje według NIP-u: jeden numer może mieć wiele źródeł."""
     grouped = {}
-    for fetched, parsed in pages:
-        report["pages"].append({"source": fetched["source"], "status": "ok",
-                                "checked_at": fetched["checked_at"],
-                                "redirects": fetched["data"].get("redirects", [])})
-        evidence, warnings = extract_nips(parsed, fetched["source"])
-        for foreign in extract_german_vat_ids(parsed, fetched["source"]):
-            if foreign not in report["foreign_identifiers"]:
-                report["foreign_identifiers"].append(foreign)
+    for page, soup in pages:
+        report["pages"].append(
+            {
+                "source": page["source"],
+                "status": "ok",
+                "checked_at": page["checked_at"],
+                "redirects": page["data"].get("redirects", []),
+            }
+        )
+        # Kosztowne przygotowanie HTML wykonujemy raz dla obu formatów numerów.
+        blocks = text_blocks(soup)
+        identifiers = structured_identifiers(soup)
+        evidence, warnings = extract_nips(soup, page["source"], blocks, identifiers)
+        foreign = extract_german_vat_ids(soup, page["source"], blocks, identifiers)
         report["extraction_warnings"].extend(warnings)
+        for item in foreign:
+            if item not in report["foreign_identifiers"]:
+                report["foreign_identifiers"].append(item)
         for item in evidence:
             nip = item.pop("nip")
-            if item not in grouped.setdefault(nip, []):
+            if nip not in grouped:
+                grouped[nip] = []
+            if item not in grouped[nip]:
                 grouped[nip].append(item)
-    cache = {}
+    return grouped
+
+
+def seller_first(grouped):
+    """Kandydaci sprzedawcy mają pierwszeństwo przy ograniczonym limicie API."""
+    sellers = []
+    others = []
+    for nip in sorted(grouped):
+        roles = []
+        for evidence in grouped[nip]:
+            roles.append(evidence["role"])
+        if "seller_declared" in roles:
+            sellers.append(nip)
+        else:
+            others.append(nip)
+    return sellers + others
+
+
+def check_companies(grouped, skip_vat, deadline):
+    """Waliduje NIP-y, odpytuje wykaz VAT i porównuje nazwę ze źródłem."""
+    findings = []
     lookups = 0
     rate_limited = False
     try:
         checked_date = polish_date()
     except ZoneInfoNotFoundError:
         checked_date = None
-    # Wszystkie numery są raportowane; jawni kandydaci sprzedawcy mają priorytet API.
-    sorted_items = sorted(grouped.items(), key=lambda item: (
-        not any(e["role"] == "seller_declared" for e in item[1]), item[0]))
-    for nip, evidence in sorted_items:
+
+    for nip in seller_first(grouped):
+        evidence = grouped[nip]
         valid = is_valid_nip(nip)
         if not valid:
-            vat = outcome("invalid", message="Niepoprawna suma kontrolna; nie odpytano API.")
+            vat = outcome(
+                "invalid", message="Niepoprawna suma kontrolna; nie odpytano API."
+            )
         elif skip_vat:
-            vat = outcome("skipped", message="Sprawdzanie VAT wyłączone opcją --skip-vat.")
+            vat = outcome(
+                "skipped", message="Sprawdzanie VAT wyłączone opcją --skip-vat."
+            )
         elif checked_date is None:
-            vat = outcome("error", message="Brak strefy Europe/Warsaw; zainstaluj tzdata.")
+            vat = outcome(
+                "error", message="Brak strefy Europe/Warsaw; zainstaluj tzdata."
+            )
         elif rate_limited or lookups >= MAX_VAT_LOOKUPS:
-            vat = outcome("skipped", message="Osiągnięto limit zapytań lub API ograniczyło dostęp.")
+            vat = outcome(
+                "skipped",
+                message="Osiągnięto limit zapytań lub API ograniczyło dostęp.",
+            )
         else:
-            vat = get_vat_company(nip, checked_date, deadline, cache)
+            vat = get_vat_company(nip, checked_date, deadline)
             lookups += 1
             rate_limited = vat["status"] == "rate_limited"
-        report["findings"].append({"nip": nip, "checksum_valid": valid, "evidence": evidence,
-                                    "vat": vat, "name_comparison": compare_name(vat["data"].get("name"), evidence)})
-    report["seller"] = summarize_seller(report["findings"])
+        findings.append(
+            {
+                "nip": nip,
+                "checksum_valid": valid,
+                "evidence": evidence,
+                "vat": vat,
+                "name_comparison": compare_name(vat["data"].get("name"), evidence),
+            }
+        )
+    return findings
+
+
+def analyze_shop(user_input, skip_vat=False):
+    """Główny przebieg: adres → sieć → HTML → firmy → raport. Bez print()."""
+    url = normalize_url(user_input)
+    report = new_report(url)
+    # monotonic mierzy upływ czasu; zmiana zegara systemowego go nie przestawia.
+    # To budżet między operacjami, a nie gwarantowane przerwanie całego zadania.
+    deadline = time.monotonic() + SCAN_SECONDS
+    page = fetch_resource(url, deadline)
+    final_url = url
+    if page["status"] == "ok":
+        final_url = page["source"]
+    host = urlsplit(final_url).hostname
+    domain = registrable_domain(host)
+    report.update(
+        {
+            "final_url": final_url,
+            "technical_host": host,
+            "registrable_domain": domain,
+            "redirects": page["data"].get("redirects", []),
+        }
+    )
+    report["checks"] = technical_checks(host, domain, deadline)
+
+    if page["status"] != "ok":
+        report["pages"].append(page_details(page))
+        report["checks"]["legal_links"] = outcome(
+            "unknown", source=url, message="Nie pobrano strony startowej."
+        )
+        report["seller"] = outcome("unknown", message="Brak HTML do analizy podmiotów.")
+    else:
+        soup = page_soup(page)
+        links = collect_links(soup, final_url)
+        report["links"] = links
+        legal_links = {}
+        for label in LEGAL_PATTERNS:
+            legal_links[label] = []
+            for link in links:
+                if label in link["labels"]:
+                    legal_links[label].append(link["url"])
+        report["checks"]["legal_links"] = outcome(
+            "ok",
+            legal_links,
+            final_url,
+            "Dopasowano odnośniki; nie oceniono poprawności dokumentów.",
+        )
+        pages = fetch_company_pages(page, soup, links, final_url, deadline, report)
+        grouped = collect_company_evidence(pages, report)
+        report["findings"] = check_companies(grouped, skip_vat, deadline)
+        report["seller"] = summarize_seller(report["findings"])
     report["finished_at"] = utc_now()
     return report

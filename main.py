@@ -1,10 +1,24 @@
 """Interfejs konsolowy. Uruchom: python main.py [domena] [--verbose] [--json raport.json]."""
+
 import argparse
 import json
 from pathlib import Path
-from scanner import (
-    analyze_shop,
-)
+from scanner import analyze_shop
+from company import ROLE_LABELS
+
+
+STATUS_LABELS = {
+    "present": "wykryto",
+    "not_found": "nie wykryto",
+    "no_mail": "deklaracja nieprzyjmowania poczty",
+    "ambiguous": "niejednoznaczne",
+    "dns_not_found": "nazwa nie istnieje w DNS",
+    "skipped": "pominięto",
+    "rate_limited": "limit API",
+    "invalid_response": "błędna odpowiedź API",
+    "invalid": "niepoprawny numer",
+    "timeout": "przekroczono czas",
+}
 
 
 def terminal_text(value):
@@ -12,22 +26,64 @@ def terminal_text(value):
     return "".join(c if c.isprintable() else " " for c in str(value))
 
 
-ROLE_LABELS = {"seller_declared": "tekst sugeruje sprzedawcę (deklaracja)",
-               "payment_declared": "tekst sugeruje operatora płatności (deklaracja)",
-               "ambiguous": "niejednoznaczny kontekst", "unknown": "rola nieustalona"}
+def say(*parts):
+    """Jeden wspólny sposób bezpiecznego wypisywania danych z internetu."""
+    print(" ".join(terminal_text(part) for part in parts))
+
+
+def print_detailed_company(item):
+    """Wypisuje dowody i wynik rejestru dla jednego numeru."""
+    print()
+    say(
+        "NIP:",
+        item["nip"],
+        "| suma kontrolna:",
+        "poprawna" if item["checksum_valid"] else "niepoprawna",
+    )
+    for evidence in item["evidence"]:
+        say("Źródło:", evidence["source"], "|", evidence["kind"])
+        say("Wskazówka roli:", ROLE_LABELS[evidence["role"]])
+        say("Kontekst:", evidence["context"])
+    vat = item["vat"]
+    say("Wykaz VAT | status:", vat["status"])
+    if vat["status"] in ("found", "partial"):
+        data = vat["data"]
+        say("Podmiot przypisany do NIP-u:", data["name"])
+        say("Status VAT:", data["vat_status"] or "brak danych")
+        say(
+            "Adres w rejestrze:",
+            data["working_address"] or data["residence_address"] or "brak danych",
+        )
+        say(
+            "Nazwa rejestrowa w kontekście:",
+            {
+                "name_present": "znaleziono zapis nazwy",
+                "name_equivalent": "zgodny zapis po rozwinięciu skrótu formy prawnej",
+                "not_established": "nie ustalono zgodności",
+                "unknown": "brak danych",
+            }[item["name_comparison"]],
+        )
+    say(vat["message"])
+    if vat["data"].get("checked_date"):
+        say("Dane na dzień:", vat["data"]["checked_date"])
+    if vat["data"].get("request_id"):
+        say("Identyfikator zapytania:", vat["data"]["request_id"])
 
 
 def print_detailed_report(report):
-    def say(*parts):
-        print(" ".join(terminal_text(part) for part in parts))
     say("Adres wejściowy:", report["input_url"])
     say("Adres końcowy:", report["final_url"])
     say("Host badany technicznie:", report["technical_host"])
     say("Domena rejestrowalna:", report["registrable_domain"] or "nie ustalono")
     if len(report["redirects"]) > 1:
         say("Przekierowania:", " -> ".join(report["redirects"]))
-    for label, key in (("Wiek domeny", "domain_age"), ("TLS", "tls"),
-                       ("MX", "mx"), ("SPF", "spf"), ("DMARC", "dmarc")):
+    for label, key in (
+        ("Wiek domeny", "domain_age"),
+        ("TLS", "tls"),
+        ("MX", "mx"),
+        ("SPF", "spf"),
+        ("DMARC", "dmarc"),
+    ):
         check = report["checks"][key]
         print()
         say(label, "| status:", check["status"], "| źródło:", check["source"] or "brak")
@@ -39,7 +95,12 @@ def print_detailed_report(report):
     legal = report["checks"]["legal_links"]
     if legal["status"] == "ok":
         for label, urls in legal["data"].items():
-            say(label + ":", "znaleziono odnośnik" if urls else "nie znaleziono pasującego odnośnika")
+            say(
+                label + ":",
+                "znaleziono odnośnik"
+                if urls
+                else "nie znaleziono pasującego odnośnika",
+            )
     else:
         say(legal["message"])
     for link in report.get("links", []):
@@ -47,7 +108,12 @@ def print_detailed_report(report):
     for item in report.get("page_selection", []):
         say("Wybór:", item["url"], "|", item["reason"], "|", item["status"])
     for item in report.get("duplicates", []):
-        say("Duplikat:", item["source"], "| identyczna treść lub adres końcowy:", item["duplicate_of"])
+        say(
+            "Duplikat:",
+            item["source"],
+            "| identyczna treść lub adres końcowy:",
+            item["duplicate_of"],
+        )
     print("\n--- Pokrycie analizy HTML ---")
     for page in report["pages"]:
         say(page["status"], page["source"], page.get("message", ""))
@@ -57,31 +123,11 @@ def print_detailed_report(report):
         if not any(page["status"] == "ok" for page in report["pages"]):
             say("Analiza NIP niewykonana — nie pobrano treści strony.")
         else:
-            say("Nie znaleziono polskich NIP-ów rozpoznanych przez parser w pobranym HTML.")
+            say(
+                "Nie znaleziono polskich NIP-ów rozpoznanych przez parser w pobranym HTML."
+            )
     for item in report["findings"]:
-        print()
-        say("NIP:", item["nip"], "| suma kontrolna:", "poprawna" if item["checksum_valid"] else "niepoprawna")
-        for evidence in item["evidence"]:
-            say("Źródło:", evidence["source"], "|", evidence["kind"])
-            say("Wskazówka roli:", ROLE_LABELS[evidence["role"]])
-            say("Kontekst:", evidence["context"])
-        vat = item["vat"]
-        say("Wykaz VAT | status:", vat["status"])
-        if vat["status"] in ("found", "partial"):
-            data = vat["data"]
-            say("Podmiot przypisany do NIP-u:", data["name"])
-            say("Status VAT:", data["vat_status"] or "brak danych")
-            say("Adres w rejestrze:", data["working_address"] or data["residence_address"] or "brak danych")
-            say("Nazwa rejestrowa w kontekście:",
-                {"name_present": "znaleziono zapis nazwy",
-                 "name_equivalent": "zgodny zapis po rozwinięciu skrótu formy prawnej",
-                 "not_established": "nie ustalono zgodności",
-                 "unknown": "brak danych"}[item["name_comparison"]])
-        say(vat["message"])
-        if vat["data"].get("checked_date"):
-            say("Dane na dzień:", vat["data"]["checked_date"])
-        if vat["data"].get("request_id"):
-            say("Identyfikator zapytania:", vat["data"]["request_id"])
+        print_detailed_company(item)
     if report.get("foreign_identifiers"):
         print("\n--- Zagraniczne identyfikatory VAT ---")
         for item in report["foreign_identifiers"]:
@@ -99,19 +145,35 @@ def print_detailed_report(report):
         say("Uwaga:", limitation)
 
 
-def print_report(report, verbose=False):
-    if verbose:
-        print_detailed_report(report)
-        return
+def print_company_summary(item):
+    """Krótki wynik jednej firmy bez długich fragmentów źródeł."""
+    vat = item["vat"]
+    name = vat["data"].get("name")
+    say("-", item["nip"], "|", name or "nie ustalono nazwy w wykazie VAT")
+    if not item["checksum_valid"]:
+        say("  Suma kontrolna niepoprawna; nie odpytano wykazu.")
+    elif vat["status"] in ("found", "partial"):
+        say(
+            "  VAT:",
+            vat["data"].get("vat_status") or "brak danych",
+            "| nazwa w źródle:",
+            "zgodny zapis"
+            if item["name_comparison"] in ("name_present", "name_equivalent")
+            else "zgodność nieustalona",
+        )
+    else:
+        say("  Wykaz VAT:", STATUS_LABELS.get(vat["status"], "brak danych"))
+    roles = {e["role"] for e in item["evidence"]} - {"unknown"}
+    role = "unknown"
+    if "ambiguous" in roles or len(roles) > 1:
+        role = "ambiguous"
+    elif roles:
+        role = roles.pop()
+    say("  Rola:", ROLE_LABELS[role])
 
-    def say(*parts):
-        print(" ".join(terminal_text(part) for part in parts))
 
-    labels = {"present": "wykryto", "not_found": "nie wykryto",
-              "no_mail": "deklaracja nieprzyjmowania poczty", "ambiguous": "niejednoznaczne",
-              "dns_not_found": "nazwa nie istnieje w DNS", "skipped": "pominięto",
-              "rate_limited": "limit API", "invalid_response": "błędna odpowiedź API",
-              "invalid": "niepoprawny numer", "timeout": "przekroczono czas"}
+def print_technical_summary(report):
+    """Drukuje domenę, TLS i DNS. Zwraca liczbę udanych odczytów HTML."""
     say("SklepSkan |", report["final_url"])
     if report["input_url"] != report["final_url"]:
         say("Przekierowano z:", report["input_url"])
@@ -122,14 +184,26 @@ def print_report(report, verbose=False):
     elif age["data"].get("dependency_status") == "tls_invalid":
         say("Wiek domeny: brak danych — błąd zaufania TLS usługi RDAP.")
     else:
-        say("Wiek domeny: brak danych —", labels.get(age["status"], "odczyt nieudany"))
+        say(
+            "Wiek domeny: brak danych —",
+            STATUS_LABELS.get(age["status"], "odczyt nieudany"),
+        )
     tls = report["checks"]["tls"]
-    say("TLS sklepu:", "certyfikat zweryfikowany" if tls["status"] == "ok"
-        else "certyfikat nie przeszedł weryfikacji" if tls["status"] == "tls_invalid"
-        else "brak wyniku (połączenie lub dane niedostępne)")
-    say("DNS poczty:", " | ".join(
-        key.upper() + ": " + labels.get(report["checks"][key]["status"], "brak danych")
-        for key in ("mx", "spf", "dmarc")))
+    tls_text = "brak wyniku (połączenie lub dane niedostępne)"
+    if tls["status"] == "ok":
+        tls_text = "certyfikat zweryfikowany"
+    elif tls["status"] == "tls_invalid":
+        tls_text = "certyfikat nie przeszedł weryfikacji"
+    say("TLS sklepu:", tls_text)
+    say(
+        "DNS poczty:",
+        " | ".join(
+            key.upper()
+            + ": "
+            + STATUS_LABELS.get(report["checks"][key]["status"], "brak danych")
+            for key in ("mx", "spf", "dmarc")
+        ),
+    )
     legal = report["checks"]["legal_links"]
     if legal["status"] == "ok":
         found = [label for label, urls in legal["data"].items() if urls]
@@ -143,29 +217,29 @@ def print_report(report, verbose=False):
     failed = len(report["pages"]) - succeeded
     say("Pobrane strony:", succeeded, "| nieudane:", failed)
 
+    return succeeded
+
+
+def print_report(report, verbose=False):
+    if verbose:
+        print_detailed_report(report)
+        return
+
+    succeeded = print_technical_summary(report)
+
     print("\nFirmy i NIP-y:")
     if not report["findings"]:
         if succeeded == 0:
             say("Analiza NIP niewykonana — nie pobrano treści strony.")
         else:
-            say("Nie znaleziono polskich NIP-ów rozpoznanych przez parser w pobranym HTML.")
+            say(
+                "Nie znaleziono polskich NIP-ów rozpoznanych przez parser w pobranym HTML."
+            )
     for item in report["findings"]:
-        vat = item["vat"]
-        name = vat["data"].get("name")
-        say("-", item["nip"], "|", name or "nie ustalono nazwy w wykazie VAT")
-        if not item["checksum_valid"]:
-            say("  Suma kontrolna niepoprawna; nie odpytano wykazu.")
-        elif vat["status"] in ("found", "partial"):
-            say("  VAT:", vat["data"].get("vat_status") or "brak danych",
-                "| nazwa w źródle:", "zgodny zapis" if item["name_comparison"] in
-                ("name_present", "name_equivalent") else "zgodność nieustalona")
-        else:
-            say("  Wykaz VAT:", labels.get(vat["status"], "brak danych"))
-        roles = {e["role"] for e in item["evidence"]} - {"unknown"}
-        role = ("ambiguous" if "ambiguous" in roles or len(roles) > 1
-                else next(iter(roles)) if roles else "unknown")
-        say("  Rola:", ROLE_LABELS[role])
-    foreign_numbers = sorted({item["identifier"] for item in report.get("foreign_identifiers", [])})
+        print_company_summary(item)
+    foreign_numbers = sorted(
+        {item["identifier"] for item in report.get("foreign_identifiers", [])}
+    )
     if foreign_numbers:
         say("Zagraniczne VAT ID:", ", ".join(foreign_numbers))
         say("  Format DE wykryty; dane firmy i rejestr VAT nie zostały zweryfikowane.")
@@ -180,16 +254,31 @@ def print_report(report, verbose=False):
     else:
         say("Sprzedawca: nie ustalono jednoznacznego wskazania.")
     if report["extraction_warnings"]:
-        say("Ostrzeżenia parsera:", len(report["extraction_warnings"]), "(szczegóły: --verbose)")
-    say("Wynik nie potwierdza uczciwości sklepu. Szczegóły: --verbose; zapis: --json raport.json")
+        say(
+            "Ostrzeżenia parsera:",
+            len(report["extraction_warnings"]),
+            "(szczegóły: --verbose)",
+        )
+    say(
+        "Wynik nie potwierdza uczciwości sklepu. Szczegóły: --verbose; zapis: --json raport.json"
+    )
 
 
 def main():
-    parser = argparse.ArgumentParser(description="SklepSkan: lokalna analiza publicznych informacji o sklepie.")
+    """Argumenty → skaner → wydruk. Strona WWW nie korzysta z tego pliku."""
+    parser = argparse.ArgumentParser(
+        description="SklepSkan: lokalna analiza publicznych informacji o sklepie."
+    )
     parser.add_argument("url", nargs="?", help="Domena lub URL")
     parser.add_argument("--json", dest="json_path", help="Zapis raportu jako JSON")
-    parser.add_argument("--skip-vat", action="store_true", help="Bez zapytań do wykazu VAT")
-    parser.add_argument("--verbose", action="store_true", help="Pełny raport: źródła, konteksty i diagnostyka")
+    parser.add_argument(
+        "--skip-vat", action="store_true", help="Bez zapytań do wykazu VAT"
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Pełny raport: źródła, konteksty i diagnostyka",
+    )
     args = parser.parse_args()
     try:
         url = args.url or input("Podaj domenę lub adres sklepu: ").strip()
@@ -200,7 +289,7 @@ def main():
             with Path(args.json_path).open("x", encoding="utf-8") as output:
                 json.dump(report, output, ensure_ascii=False, indent=2)
             print("Zapisano raport:", terminal_text(args.json_path))
-    except (ValueError, UnicodeError) as error:
+    except ValueError as error:
         print("Błąd danych:", terminal_text(error))
         return 1
     except OSError as error:

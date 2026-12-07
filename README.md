@@ -1,95 +1,57 @@
 # SklepSkan — sklepskan.pl
 
-Projekt strony internetowej pomagającej sprawdzać sklepy online na podstawie publicznych informacji (OSINT). Docelowo użytkownik poda adres sklepu i otrzyma raport z wynikami, źródłami oraz wyjaśnieniami.
-
-Projekt rozwijany jako portfolio z zakresu Pythona i cyberbezpieczeństwa.
-
-**Obecny etap:** lokalna aplikacja przeglądarkowa we Flask oraz interfejs konsolowy. Mechanizm analizy zwraca uporządkowany raport niezależnie od sposobu wyświetlania. Publiczne wdrożenie jest planowane.
+Lokalna aplikacja OSINT zbierająca publiczne informacje o sklepach internetowych. Raport pokazuje wyniki, źródła i ograniczenia analizy. Projekt portfolio w Pythonie; publiczne wdrożenie jest kolejnym etapem.
 
 ## Funkcje
 
-- Odczyt wieku domeny z RDAP i weryfikacja certyfikatu TLS.
-- Wykrywanie rekordów pocztowych MX, SPF i DMARC.
-- Wyszukiwanie linków do informacji o sklepie i wybór podstron do analizy.
-- Wykrywanie wielu polskich NIP-ów, kontrola ich sumy kontrolnej i sprawdzanie danych firm w wykazie VAT Ministerstwa Finansów.
-- Rozpoznawanie deklarowanej roli firmy, np. sprzedawcy lub operatora płatności, na podstawie kontekstu.
-- Wykrywanie niemieckich numerów VAT ID — bez weryfikacji rejestrowej.
-- Raport ze źródłami, tryb szczegółowy i zapis do JSON.
+- Wiek domeny z RDAP, weryfikacja TLS oraz obecność MX, SPF i DMARC.
+- Wyszukiwanie odnośników do informacji o sklepie i analiza wybranych podstron.
+- Wiele polskich NIP-ów, suma kontrolna, dane firm z wykazu VAT Ministerstwa Finansów.
+- Rozpoznawanie deklarowanej roli sprzedawcy i operatora płatności na podstawie kontekstu.
+- Wykrywanie niemieckich VAT ID bez weryfikacji rejestrowej.
+- Strona we Flask, interfejs konsolowy i pobieranie raportu JSON.
 
-**Technologie:** Python 3.10+, BeautifulSoup, dnspython, tldextract, certifi. Zależności znajdują się w `requirements.txt`.
+## Uruchomienie w Windows / PowerShell
 
-## Struktura projektu
-
-| Plik | Zadanie |
-| --- | --- |
-| `main.py` | Obsługa konsoli i wyświetlanie wyników |
-| `scanner.py` | Wybór podstron, koordynacja analizy i raport |
-| `network.py` | Połączenia HTTP, TLS, DNS i RDAP |
-| `company.py` | Wykrywanie identyfikatorów, dane VAT i role firm |
-| `test_main.py` | Testy automatyczne |
-
-## Uruchomienie
-
-W folderze projektu utwórz środowisko:
-
-```bash
-python -m venv venv
-```
-
-Aktywuj je w PowerShellu:
+Wymagany Python 3.10+; wersję sprawdzono na Pythonie 3.12. Internet jest potrzebny do skanowania. W folderze projektu:
 
 ```powershell
-.\venv\Scripts\Activate.ps1
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements-web.txt
+.\venv\Scripts\python.exe app.py
 ```
 
-W Linux/macOS użyj `python3` do utworzenia środowiska, a następnie:
+Otwórz http://127.0.0.1:5000. Terminal pozostaje otwarty; zatrzymanie: Ctrl+C. Po restarcie odśwież formularz.
 
-```bash
-source venv/bin/activate
+W Linux/macOS utwórz środowisko przez `python3 -m venv venv`, a zamiast `.\venv\Scripts\python.exe` używaj `./venv/bin/python`.
+
+## Konsola i testy
+
+```powershell
+.\venv\Scripts\python.exe main.py mtuning.pl
+.\venv\Scripts\python.exe main.py mtuning.pl --verbose
+.\venv\Scripts\python.exe main.py mtuning.pl --skip-vat --json raport.json
+.\venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v
 ```
 
-Zainstaluj zależności i uruchom program:
+Program nie nadpisuje istniejącego pliku JSON. Testy korzystają z kontrolowanych danych i nie odpytują publicznych API.
 
-```bash
-python -m pip install -r requirements.txt
-python main.py
-```
+## Struktura
 
-Możesz również podać adres i opcje bezpośrednio:
+| Plik | Odpowiedzialność |
+| --- | --- |
+| `app.py` | Formularz, sesja, walidacja żądania i odpowiedź HTTP |
+| `scanner.py` | Kolejne etapy analizy oraz jeden wspólny raport |
+| `network.py` | HTTP, DNS, TLS, RDAP i kontrola adresów IP |
+| `company.py` | HTML/JSON-LD, NIP, wykaz VAT i wskazówki roli firm |
+| `main.py` | Wyświetlanie tego samego raportu w terminalu |
+| `templates/`, `static/` | HTML, CSS i JavaScript strony |
+| `test_*.py`, `tests/fixtures/` | Testy i przykładowe dane |
 
-```bash
-python main.py example.com --verbose
-python main.py example.com --json raport.json
-python main.py example.com --skip-vat
-```
-
-Plik JSON musi mieć nieużywaną nazwę — program nie nadpisuje istniejącego pliku. Analiza wymaga dostępu do internetu; klucze API nie są potrzebne.
-
-## Lokalna strona WWW
-
-```bash
-python -m pip install -r requirements-web.txt
-python app.py
-```
-
-Otwórz `http://127.0.0.1:5000`. Zostaw terminal otwarty; serwer zatrzymasz przez Ctrl+C.
-
-## Testy
-
-```bash
-python -m unittest discover -p "test_*.py"
-```
-
-Testy obejmują m.in. walidację adresów i NIP-ów, odczyt danych firm, wybór podstron oraz obsługę błędów. Korzystają z przygotowanych danych i symulowanych odpowiedzi sieciowych, więc nie zastępują sprawdzania działania na rzeczywistych stronach.
+Przebieg działania wyjaśnia [JAK_DZIALA.md](JAK_DZIALA.md). Zakres sprawdzenia kodu i pozostałe ograniczenia opisuje [WERYFIKACJA.md](WERYFIKACJA.md).
 
 ## Ograniczenia
 
-- Program nie ocenia uczciwości sklepu. Wiek domeny, ważny TLS i poprawne dane firmy nie stanowią takiego potwierdzenia.
-- Analiza obejmuje stronę startową i maksymalnie cztery dodatkowe, unikalne strony. Nie wykonuje JavaScript; blokady dostępu i dopasowania tekstowe mogą ograniczać wyniki.
-- Brak danych nie oznacza zagrożenia. Wykrycie linku nie potwierdza poprawności dokumentu, a obecność SPF/DMARC nie oznacza pełnej walidacji polityki pocztowej.
-- Rola firmy jest deklaracją odczytaną ze strony. Dane z wykazu VAT nie potwierdzają jej związku z domeną. Zapytania do rejestru podlegają limitom.
-- Prototyp jest przeznaczony do lokalnego użycia. Sprawdza publiczne adresy IP i ogranicza pobieranie, ale przed publicznym wdrożeniem wymaga dodatkowej izolacji sieciowej, limitów ruchu i twardych limitów czasu zadań.
+Raport nie potwierdza uczciwości sklepu ani związku firmy z domeną. Nie wykonuje JavaScript i analizuje najwyżej cztery dodatkowe unikalne strony. Dopasowania tekstowe mogą pomijać lub błędnie interpretować informacje. Błąd źródła nie oznacza braku danych, a obecność linku nie potwierdza poprawności dokumentu.
 
-## Następny etap
-
-Testy lokalnej wersji przeglądarkowej, a następnie przygotowanie serwera i zabezpieczeń przed publicznym wdrożeniem.
+Aplikacja jest przeznaczona do lokalnej pracy. Przed publicznym wdrożeniem potrzebuje izolacji sieciowej, limitów użytkowników, twardego limitu czasu zadań i produkcyjnego serwera. Obecna blokada analiz działa tylko w jednym procesie.

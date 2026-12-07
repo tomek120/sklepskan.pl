@@ -1,3 +1,16 @@
 venv/
-.env
+.venv/
+.venv-check/
 __pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.env
+.env.*
+*.zip
+raport*.json
+sklepskan-raport*.json
+.vscode/
+.DS_Store
