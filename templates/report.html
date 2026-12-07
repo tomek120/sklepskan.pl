@@ -1,12 +1,9 @@
 {# Jinja wykonuje pętle i warunki na serwerze. Do przeglądarki trafia już HTML. #}
 <section class="report">
   <div class="report-heading">
-    <div>
-      <p class="eyebrow">RAPORT ANALIZY</p>
-      <h2>{{ report.technical_host }}</h2>
-      <p class="hint">{{ report.started_at }} · {{ report.final_url }}</p>
-    </div>
-    <button type="button" id="download" class="secondary">Pobierz JSON</button>
+    <p class="eyebrow">RAPORT ANALIZY</p>
+    <h2>{{ report.technical_host }}</h2>
+    <p class="hint">{{ report.started_at }} · {{ report.final_url }}</p>
   </div>
 
   <div class="metrics">
@@ -113,8 +110,14 @@
 
   <details class="block">
     <summary>Szczegóły techniczne i źródła</summary>
-    {# tojson zapisuje słownik jako JSON i chroni znaki mogące tworzyć HTML. #}
-    <pre>{{ report|tojson(indent=2) }}</pre>
+    <ul>
+      {% for page in report.pages %}
+        <li>{{ page.source }} · {{ page.status }}</li>
+      {% endfor %}
+      {% for check in report.checks.values() if check.source %}
+        <li>{{ check.source }} · {{ check.message }}</li>
+      {% endfor %}
+    </ul>
   </details>
   <aside class="limitations">
     <h3>Zakres i ograniczenia</h3>

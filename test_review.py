@@ -77,6 +77,7 @@ class FullFlowTests(unittest.TestCase):
                 scanner, "check_dns", return_value=network.outcome("not_found")
             ),
             patch.object(scanner, "check_tls", return_value=network.outcome("ok")),
+            patch.object(web, "render_template", wraps=web.render_template) as render_report,
         ):
             response = client.post(
                 "/analyze",
@@ -85,7 +86,7 @@ class FullFlowTests(unittest.TestCase):
                 headers={"X-CSRF-Token": token},
             )
         self.assertEqual(response.status_code, 200)
-        report = response.json["report"]
+        report = render_report.call_args.kwargs["report"]
         self.assertEqual(len(report["findings"]), 2)
         self.assertEqual(report["seller"]["data"]["candidate"], NIP)
         self.assertEqual(report["foreign_identifiers"][0]["identifier"], "DE260543043")
@@ -96,8 +97,8 @@ class FullFlowTests(unittest.TestCase):
         self.assertEqual(
             vat_fetch.call_count, 2
         )  # numer z HTML i JSON-LD sprawdzany raz
-        self.assertIn("Firma Testowa", response.json["html"])
-        self.assertIn("Czynny", response.json["html"])
+        self.assertIn("Firma Testowa", response.get_data(as_text=True))
+        self.assertIn("Czynny", response.get_data(as_text=True))
         json.dumps(report)
         with contextlib.redirect_stdout(io.StringIO()) as output:
             main.print_report(report)
@@ -158,7 +159,7 @@ class InputAndResourceTests(unittest.TestCase):
                 json={"address": URL},
                 headers={"X-CSRF-Token": token},
             )
-        parsed = BeautifulSoup(response.json["html"], "html.parser")
+        parsed = BeautifulSoup(response.data, "html.parser")
         self.assertEqual(parsed.find_all(["script", "img"]), [])
         self.assertIn("<script>alert(1)</script>", parsed.get_text())
 
