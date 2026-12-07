@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from unittest.mock import patch
 from bs4 import BeautifulSoup
@@ -66,6 +67,35 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.post({"address": "example.com"}).status_code, 429)
         finally:
             web.scan_lock.release()
+
+    def test_public_scan_interval(self):
+        # Druga poprawna próba nie uruchamia kolejnego procesu od razu.
+        with (
+            patch.object(web, "public_mode", True),
+            patch.object(web, "next_scan_at", 0.0),
+            patch.object(web, "run_public_scan", return_value=sample_report()) as scan,
+        ):
+            self.assertEqual(self.post({"address": "example.com"}).status_code, 200)
+            response = self.post({"address": "example.com"})
+            self.assertEqual(response.status_code, 429)
+            self.assertGreater(int(response.headers["Retry-After"]), 0)
+            scan.assert_called_once_with("example.com")
+
+    def test_public_scan_timeout_releases_lock(self):
+        # Po przekroczeniu czasu formularz dostaje błąd JSON i blokada się zwalnia.
+        with (
+            patch.object(web, "public_mode", True),
+            patch.object(web, "next_scan_at", 0.0),
+            patch.object(
+                web,
+                "run_public_scan",
+                side_effect=subprocess.TimeoutExpired("scan_worker.py", 135),
+            ),
+        ):
+            response = self.post({"address": "example.com"})
+        self.assertEqual(response.status_code, 504)
+        self.assertIn("limit czasu", response.json["error"])
+        self.assertFalse(web.scan_lock.locked())
 
     def test_success_and_escaping(self):
         report = sample_report()

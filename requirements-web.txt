@@ -1,3 +1,2 @@
-# Strona potrzebuje skanera oraz Flask.
+# Ta ścieżka instalacji działa także dla dotychczasowej konfiguracji lokalnej.
 -r requirements.txt
-Flask==3.1.3

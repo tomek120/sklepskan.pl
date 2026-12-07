@@ -39,7 +39,7 @@ async function analyzeShop(event) {
     });
     const contentType = response.headers.get('Content-Type') || '';
     if (!contentType.includes('application/json')) {
-      throw new Error('Serwer nie zwrócił raportu. Sprawdź komunikaty w terminalu.');
+      throw new Error('Serwer nie zwrócił raportu. Spróbuj ponownie za chwilę.');
     }
     const data = await response.json();
     if (!response.ok) {
@@ -53,7 +53,7 @@ async function analyzeShop(event) {
   } catch (problem) {
     errorMessage.textContent = problem.message;
     if (problem instanceof TypeError) {
-      errorMessage.textContent = 'Utracono połączenie. Sprawdź, czy serwer działa w terminalu. Analiza mogła nadal trwać.';
+      errorMessage.textContent = 'Utracono połączenie z serwerem. Analiza może jeszcze trwać.';
     }
     errorMessage.hidden = false;
     emptyState.hidden = false;

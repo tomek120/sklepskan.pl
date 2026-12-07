@@ -1,6 +1,8 @@
-# Zależności skanera; wersje użyte podczas weryfikacji.
+# Azure instaluje zależności z tego pliku. Zawiera skaner i serwer WWW.
 beautifulsoup4==4.15.0
 dnspython==2.9.2
 tldextract==5.4.0
 tzdata==2026.6
 certifi==2026.10.19
+Flask==3.1.3
+gunicorn==27.0.1; sys_platform != "win32"
